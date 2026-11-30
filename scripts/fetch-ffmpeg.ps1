@@ -21,7 +21,7 @@ $zip = Join-Path $env:TEMP "ffmpeg-btbn.zip"
 $tmpExtract = Join-Path $env:TEMP "ffmpeg-extract"
 
 Write-Host "downloading static ffmpeg with libsoxr for Windows x64..."
-Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-gpl-9.0.zip" -OutFile $zip
+Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile $zip
 
 if (Test-Path $tmpExtract) { Remove-Item -Recurse -Force $tmpExtract }
 Expand-Archive -Path $zip -DestinationPath $tmpExtract -Force
