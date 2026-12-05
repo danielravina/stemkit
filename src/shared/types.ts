@@ -27,6 +27,11 @@ export interface Song {
   // local audio files carry their own mix; absent means a YouTube source
   source?: 'local'
   key?: SongKey
+  // cached metronome data: tempo, offset of the first beat and how confident
+  // the detection was. Detected from the drums stem on first play.
+  bpm?: number
+  bpmPhase?: number
+  bpmConfidence?: number
 }
 
 export interface AppSettings {
@@ -143,6 +148,12 @@ export interface StemKitApi {
   setStemPan(videoId: string, pans: StemPanMap): Promise<void>
   getPitch(videoId: string): Promise<number>
   setPitch(videoId: string, semitones: number): Promise<void>
+  setBpm(
+    videoId: string,
+    bpm: number,
+    phase: number,
+    confidence: number
+  ): Promise<void>
   exportStem(videoId: string, stem: string): Promise<{ saved: boolean; path?: string }>
   exportBegin(kind: 'file' | 'folder', name: string): Promise<{ token: string; path: string } | null>
   exportWrite(token: string, fileName: string | null, wav: Uint8Array): Promise<string>

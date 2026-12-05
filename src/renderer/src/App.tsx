@@ -78,6 +78,7 @@ export default function App(): React.ReactElement {
         setJobs((prev) => withoutKey(prev, ev.data.videoId))
         setErrors((prev) => withoutKey(prev, ev.data.videoId))
         void window.stemkit.listSongs().then(setSongs)
+        setActiveId(ev.data.videoId)
       } else if (ev.data.message === 'Cancelled') {
         setJobs((prev) => withoutKey(prev, ev.data.videoId))
       } else if (!ev.data.videoId) {

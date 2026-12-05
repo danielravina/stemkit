@@ -22,6 +22,7 @@ Everything runs locally — no accounts, no API keys. Your songs, searches and a
 - Parallel background splitting with live progress
 - Export checked stems mixed into one file or separately, with mixer volume/pan and original or shifted pitch (WAV, or AAC in Settings)
 - Detected song key (editable) and live pitch shift (±6 semitones)
+- Beat-synced metronome with automatic BPM detection from the separated stems
 - Fully offline after setup — separation runs on Mac (MPS), NVIDIA GPUs (CUDA), AMD GPUs on Linux (ROCm, experimental) or CPU; ffmpeg included
 
 ## Download
@@ -58,6 +59,10 @@ npm run dev
 ```
 
 Wrong Node version? Scripts auto-relaunch with a suitable one (nvm / nvm-windows).
+
+`npm run dev` works on macOS, Windows and Linux: it uses the Electron binary
+installed by `npm install` (no absolute paths or Unix-only env vars), and
+`scripts/run.cjs` resolves the right `.cmd` shims on Windows.
 
 ## Build & release
 
