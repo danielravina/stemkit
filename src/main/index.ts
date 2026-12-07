@@ -31,7 +31,7 @@ import {
 import { loadSettings, saveSettings } from './settings'
 import {
   loadSongs, removeSong, clearLibrary, stemBuffers, requestedStems, stemsDir, sanitizeName,
-  loadMix, transcodeToAac, loadStemPan, saveStemPan, loadPitch, savePitch, setKeyOverride
+  loadMix, transcodeToAac, loadStemPan, saveStemPan, loadPitch, savePitch, saveBpm, setKeyOverride
 } from './library'
 import { AUDIO_EXTENSIONS } from '../shared/local'
 import { openSession, writeToSession, closeSession, canReveal } from './export-session'
@@ -238,6 +238,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('song:pan:set', (_e, videoId: string, pans: unknown) => saveStemPan(videoId, pans))
   ipcMain.handle('song:pitch:get', (_e, videoId: string) => loadPitch(videoId))
   ipcMain.handle('song:pitch:set', (_e, videoId: string, semitones: unknown) => savePitch(videoId, semitones))
+  ipcMain.handle(
+    'song:bpm:set',
+    (_e, videoId: string, bpm: unknown, phase: unknown, confidence: unknown) =>
+      saveBpm(videoId, bpm, phase, confidence)
+  )
   ipcMain.handle('song:key:detect', (_e, videoId: string, force?: unknown) =>
     detectOnce(videoId, undefined, { force: force === true })
   )
