@@ -17,6 +17,7 @@ import {
   bootstrap,
   updateYtDlp,
   refreshReady,
+  verifyEngine,
   ensureVocalsEngine,
   ensureFtWeights,
   ensureGpuEngine,
@@ -208,6 +209,7 @@ app.whenReady().then(async () => {
     if (settings.gpuSplit) void detectGpuVendor().then((vendor) => ensureGpuEngine(undefined, vendor))
     // warm the informational GPU probe so Settings can show it right away
     void hasGpuAcceleration()
+    void verifyEngine()
   }
 
   ipcMain.handle('env:status', async () => {

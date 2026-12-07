@@ -89,9 +89,11 @@ export default function App(): React.ReactElement {
         setErrors((prev) => ({ ...prev, [ev.data.videoId]: ev.data.message }))
       }
     })
-    const offEnv = window.stemkit.onEnvEvent((e) =>
+    const offEnv = window.stemkit.onEnvEvent((e) => {
       setEnvLogs((l) => [...l.slice(-300), { message: e.message, level: e.level }])
-    )
+      // the background engine check can flip ready off after the first status
+      if (e.level === 'error') void window.stemkit.envStatus().then(setStatus)
+    })
     const offUpdate = window.stemkit.onUpdateEvent((e) => setUpdate(e))
     const offAbout = window.stemkit.onShowAbout(() => setAboutOpen(true))
     void window.stemkit.getAppVersion().then(setAppVersion)

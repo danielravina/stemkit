@@ -592,6 +592,23 @@ export async function refreshReady(): Promise<boolean> {
   return state.ready
 }
 
+/* the .ready marker only says the venv was built once; this says it still
+   loads. Runs in the background after start: a broken venv (python or torch
+   changed under it) flips ready off, so the setup screen offers a reinstall
+   instead of every split failing later with an import error */
+export async function verifyEngine(): Promise<void> {
+  if (!state.ready) return
+  try {
+    await runCapture(venvPython(), ['-c', 'import torch, demucs.separate'], 120000)
+  } catch (err) {
+    // a slow cold start that hits the timeout is not proof of a broken venv
+    if ((err as { killed?: boolean }).killed) return
+    const detail = String((err as Error).message ?? err).trim().split(/\r?\n/).pop()
+    state.ready = false
+    sendEnvEvent(`The audio engine no longer loads (${detail}). Reinstall it to keep splitting.`, 'error')
+  }
+}
+
 function downloadTo(
   url: string,
   dest: string,
