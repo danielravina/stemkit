@@ -42,5 +42,5 @@
     "typescript": "^5.7.2",
     "vite": "^5.4.11"
   },
-  "version": "0.3.0"
+  "version": "0.3.1"
 }
