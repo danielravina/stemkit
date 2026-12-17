@@ -47,6 +47,9 @@ jobs:
       - name: Fetch ffmpeg (win)
         if: matrix.platform == 'win'
         shell: powershell
+        env:
+          # lifts the GitHub API rate limit on the download fallback
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1
 
       - name: Build app bundles
