@@ -7,10 +7,12 @@ import { SongThumb } from '../lib/thumbs'
 import { YouTubeHost, type YTState } from '../lib/youtube'
 import { StemLane } from './StemLane'
 import { Transport, type PresetId } from './Transport'
+import { MetronomeToggle } from './MetronomeToggle'
 import { DownloadIcon } from './Icons'
 import { ExportDialog } from './ExportDialog'
 import { exportMixed, exportOriginal, exportSeparate, type OnProgress } from '../lib/exporter'
 import { MIX_ID, initialSelection, type ExportMode } from '../../../shared/export-rules'
+import { detectBpm } from '../lib/bpmDetector'
 
 // number keys 1-6 mute the lane shown in that position, top to bottom
 const STEM_KEYS = ['1', '2', '3', '4', '5', '6']
@@ -99,6 +101,11 @@ export function Player({ song, settings }: Props): React.ReactElement {
   const [exportOpen, setExportOpen] = useState(false)
   // the dialog closes on success, so the result is reported here
   const [exportNotice, setExportNotice] = useState<{ text: string; path: string } | null>(null)
+  const [songBpm, setSongBpm] = useState<number | undefined>(song.bpm)
+  const [songBpmPhase, setSongBpmPhase] = useState<number>(song.bpmPhase ?? 0)
+  const [songBpmConfidence, setSongBpmConfidence] = useState<number | undefined>(
+    song.bpmConfidence
+  )
 
   const stemMeta = useMemo(() => buildStemMeta(Object.keys(buffers) as StemId[]), [buffers])
 
@@ -134,6 +141,11 @@ export function Player({ song, settings }: Props): React.ReactElement {
     setPreset('all')
     setExportOpen(false)
     setExportNotice(null)
+    // BPM is cached in the library, but the player also re-detects on load, so
+    // start from the stored value instead of the previous song's tempo
+    setSongBpm(song.bpm)
+    setSongBpmPhase(song.bpmPhase ?? 0)
+    setSongBpmConfidence(song.bpmConfidence)
     engine.stopAll()
     // the engine applies pitch lazily, so the UI keeps its own value
     setSemitones(0)
@@ -194,6 +206,36 @@ export function Player({ song, settings }: Props): React.ReactElement {
         setBuffers(decoded)
         engine.setBuffers(decoded)
         setVols(Object.fromEntries(Object.keys(decoded).map((id) => [id, 1])))
+
+        // Estimate tempo and beat phase from the rhythm stem. Drums are ideal;
+        // when the split had no drums, any remaining stem still gives a grid
+        // the metronome can lock onto.
+        const rhythmBuffer =
+          decoded.drums ??
+          decoded.other ??
+          decoded.bass ??
+          decoded.guitar ??
+          decoded.piano ??
+          decoded.vocals
+        if (rhythmBuffer) {
+          const bpmResult = detectBpm(rhythmBuffer)
+          if (bpmResult.bpm > 0) {
+            setSongBpm(bpmResult.bpm)
+            setSongBpmPhase(bpmResult.phase)
+            setSongBpmConfidence(bpmResult.confidence)
+            // cache it in the library so the next open has the tempo instantly
+            if (
+              song.bpm !== bpmResult.bpm ||
+              song.bpmPhase !== bpmResult.phase ||
+              song.bpmConfidence !== bpmResult.confidence
+            ) {
+              void window.stemkit
+                .setBpm(song.videoId, bpmResult.bpm, bpmResult.phase, bpmResult.confidence)
+                .catch(() => {})
+            }
+          }
+        }
+
         const d = engine.trackDuration()
         if (d > 0) setDuration(d)
         setDecoding(false)
@@ -617,6 +659,16 @@ export function Player({ song, settings }: Props): React.ReactElement {
                 Show in folder
               </button>
             </p>
+          )}
+          {songBpm !== undefined && songBpm > 0 && (
+            <MetronomeToggle
+              bpm={songBpm}
+              phase={songBpmPhase}
+              confidence={songBpmConfidence}
+              playing={playing}
+              duration={duration}
+              getPosition={getPosition}
+            />
           )}
           <div className="mt-4 space-y-2">
             {decoding

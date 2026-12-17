@@ -216,6 +216,26 @@ export function savePitch(videoId: string, semitones: unknown): void {
   writeFileSync(join(songDir(videoId), 'pitch.json'), JSON.stringify({ semitones: clampPitch(semitones) }, null, 2))
 }
 
+// The renderer detects tempo from the decoded stems; cache the result on the
+// song so re-opening it has the metronome ready without another analysis pass.
+export function saveBpm(
+  videoId: string,
+  bpm: unknown,
+  phase: unknown,
+  confidence: unknown
+): void {
+  if (typeof bpm !== 'number' || !Number.isFinite(bpm) || bpm <= 0 || bpm > 400) return
+  const songs = loadSongs()
+  const song = songs.find((s) => s.videoId === videoId)
+  if (!song) return
+  song.bpm = Math.round(bpm * 100) / 100
+  if (typeof phase === 'number' && Number.isFinite(phase)) song.bpmPhase = Math.max(0, phase)
+  if (typeof confidence === 'number' && Number.isFinite(confidence)) {
+    song.bpmConfidence = Math.max(0, Math.min(1, confidence))
+  }
+  saveSongs(songs)
+}
+
 export function stemsPresent(videoId: string, stems: string[]): boolean {
   const dir = stemsDir(videoId)
   if (!existsSync(dir)) return false

@@ -237,6 +237,20 @@ export class StemEngine {
     return this.anchorYt + (now - this.anchorCtx) * this.rate
   }
 
+  // The metronome has to live on the same AudioContext as the stems: a second
+  // context has its own clock, and clicks scheduled from it would drift.
+  audioContext(): AudioContext | null {
+    return this.ctx
+  }
+
+  // Context time at which song position `t` becomes audible. This mirrors
+  // expected() in reverse, so scheduling a click at timeForSongTime(t) lands
+  // it exactly on the stem sample at t, including the pitch shifter latency.
+  timeForSongTime(t: number): number {
+    if (!this.ctx) return 0
+    return this.anchorCtx + (t - this.anchorYt) / this.rate
+  }
+
   trackDuration(): number {
     let d = 0
     for (const buf of Object.values(this.buffers)) {

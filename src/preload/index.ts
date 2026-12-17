@@ -23,6 +23,8 @@ const api: StemKitApi = {
   setStemPan: (videoId, pans) => ipcRenderer.invoke('song:pan:set', videoId, pans),
   getPitch: (videoId) => ipcRenderer.invoke('song:pitch:get', videoId),
   setPitch: (videoId, semitones) => ipcRenderer.invoke('song:pitch:set', videoId, semitones),
+  setBpm: (videoId, bpm, phase, confidence) =>
+    ipcRenderer.invoke('song:bpm:set', videoId, bpm, phase, confidence),
   exportStem: (videoId, stem) => ipcRenderer.invoke('stem:export', videoId, stem),
   exportBegin: (kind, name) => ipcRenderer.invoke('export:begin', kind, name),
   exportWrite: (token, fileName, wav) => ipcRenderer.invoke('export:write', token, fileName, wav),
