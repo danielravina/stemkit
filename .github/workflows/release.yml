@@ -100,9 +100,19 @@ jobs:
 
       - name: Package (release)
         if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --${{ matrix.platform }} --publish always
+        run: |
+          # Upstream keeps the publish target from electron-builder.yml. A fork
+          # must publish to itself, or its release job would try to write to
+          # the upstream repository and fail.
+          args=(--${{ matrix.platform }} --publish always)
+          if [ "${{ github.repository }}" != "danielravina/stemkit" ]; then
+            args+=(-c.publish.owner="${{ github.repository_owner }}")
+            args+=(-c.publish.repo="${{ github.event.repository.name }}")
+          fi
+          npx electron-builder "${args[@]}"
 
       - name: Package (on demand)
         if: github.event_name == 'workflow_dispatch'
