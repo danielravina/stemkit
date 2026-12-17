@@ -117,6 +117,25 @@ test('pause stops queued clicks and resume schedules them again', (t) => {
   assert.ok(ctx.started.length > before, 'resume schedules new clicks')
 })
 
+test('a small seek still cancels clicks queued for the old position', (t) => {
+  const { ctx, scheduler, advance, seek } = setup({ bpm: 120, phase: 0 })
+  t.after(() => scheduler.dispose())
+  scheduler.setEnabled(true)
+  // 0.4 s in: the click at 0.5 s is already queued but not played yet
+  advance(16)
+  const pending = ctx.started.filter((osc) => osc.startedAt > ctx.currentTime)
+  assert.ok(pending.length >= 1, 'a click is queued ahead')
+
+  // a 0.15 s jump is small but still moves the song past that click
+  seek(0.55)
+  ctx.currentTime += 0.025
+  scheduler.tick()
+
+  for (const osc of pending) {
+    assert.notEqual(osc.stoppedAt, null, 'stale click was cancelled')
+  }
+})
+
 test('a seek jumps the grid to the new position', (t) => {
   const { ctx, scheduler, advance, seek } = setup({ bpm: 120, phase: 0 })
   t.after(() => scheduler.dispose())

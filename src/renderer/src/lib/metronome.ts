@@ -26,7 +26,10 @@ const TICK_MS = 25
 // how far ahead of the audio clock clicks are queued
 const LOOKAHEAD = 0.18
 const MAX_BEATS_PER_TICK = 128
-const JUMP_THRESHOLD = 0.25
+// a position jump larger than this is a seek, not normal playback: at the
+// fastest playback rate one tick advances ~35 ms, so 100 ms catches small
+// seeks too while tolerating late timers
+const JUMP_THRESHOLD = 0.1
 
 export class MetronomeScheduler {
   private readonly clock: MetronomeClock

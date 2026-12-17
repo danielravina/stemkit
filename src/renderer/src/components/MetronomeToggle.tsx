@@ -65,7 +65,9 @@ export function MetronomeToggle({
     let raf = 0
     const loop = (): void => {
       const index = Math.floor((getPosition() - phase) / period + 1e-6)
-      const inBar = ((index % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR
+      // before the first beat there is no highlighted dot
+      const inBar =
+        index < 0 ? -1 : ((index % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR
       setBeatInBar((prev) => (prev === inBar ? prev : inBar))
       raf = requestAnimationFrame(loop)
     }
