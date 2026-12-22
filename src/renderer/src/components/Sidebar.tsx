@@ -1,7 +1,11 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Song } from '../../../shared/types'
 import { fmtTime } from '../lib/format'
+import { filterSongs } from '../lib/library-search'
 import { SongThumb } from '../lib/thumbs'
-import { LogoMark, TrashIcon, PlusIcon, GearIcon } from './Icons'
+import { LogoMark, TrashIcon, PlusIcon, GearIcon, SearchIcon, XIcon } from './Icons'
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform)
 
 interface Props {
   songs: Song[]
@@ -30,6 +34,30 @@ export function Sidebar({
   onInstallUpdate,
   onOpenSettings
 }: Props): React.ReactElement {
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  const visible = useMemo(() => filterSongs(songs, query), [songs, query])
+  const filtering = query.trim().length > 0
+
+  // Ctrl+F (Cmd+F on macOS) jumps to the library search from anywhere
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key.toLowerCase() !== 'f' || e.altKey || e.shiftKey) return
+      if (!(IS_MAC ? e.metaKey : e.ctrlKey)) return
+      if (!searchRef.current) return
+      e.preventDefault()
+      searchRef.current.focus()
+      searchRef.current.select()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // with the library emptied there's nothing left to filter
+  useEffect(() => {
+    if (songs.length === 0) setQuery('')
+  }, [songs.length])
+
   return (
     <aside className="w-[264px] shrink-0 h-full flex flex-col border-r border-white/[0.07] bg-black/20">
       <div className="drag-region h-14 shrink-0 flex items-center gap-2.5 pl-[80px] pr-4">
@@ -45,8 +73,15 @@ export function Sidebar({
       </div>
 
       <div className="px-5 pb-2 pt-1 flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-widest text-white/30">
-          Library
+        <span className="flex items-baseline gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-widest text-white/30">
+            Library
+          </span>
+          {filtering && (
+            <span className="text-[10px] font-mono tabular-nums text-white/30" aria-live="polite">
+              {visible.length}/{songs.length}
+            </span>
+          )}
         </span>
         <span className="flex items-center gap-1">
           {songs.length > 0 && (
@@ -68,6 +103,50 @@ export function Sidebar({
         </span>
       </div>
 
+      {songs.length > 0 && (
+        <div className="px-3 pb-2">
+          <label className="no-drag group/search flex items-center gap-2 h-8 rounded-lg bg-white/[0.04] px-2.5 text-white/35 focus-within:bg-white/[0.08] focus-within:text-white/70 transition-colors">
+            <SearchIcon className="w-3.5 h-3.5 shrink-0" />
+            <input
+              ref={searchRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  if (query) setQuery('')
+                  else e.currentTarget.blur()
+                } else if (e.key === 'Enter' && filtering && visible.length > 0) {
+                  onSelect(visible[0].videoId)
+                }
+              }}
+              placeholder="Search library"
+              aria-label="Search library"
+              spellCheck={false}
+              className="min-w-0 flex-1 bg-transparent text-[12.5px] text-white outline-none placeholder:text-white/30"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('')
+                  searchRef.current?.focus()
+                }}
+                title="Clear search"
+                aria-label="Clear search"
+                className="w-5 h-5 -mr-1 rounded-md flex items-center justify-center text-white/40 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <XIcon className="w-3 h-3" />
+              </button>
+            ) : (
+              <span className="text-[10px] font-mono text-white/20 group-focus-within/search:opacity-0 transition-opacity">
+                {IS_MAC ? '⌘F' : 'Ctrl F'}
+              </span>
+            )}
+          </label>
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-0.5">
         {songs.length === 0 && (
           <p className="px-2 pt-6 text-xs text-white/25 leading-relaxed text-center">
@@ -76,7 +155,12 @@ export function Sidebar({
             Paste a YouTube link to split your first track.
           </p>
         )}
-        {songs.map((song) => {
+        {songs.length > 0 && visible.length === 0 && (
+          <p className="px-2 pt-6 text-xs text-white/30 leading-relaxed text-center break-words">
+            Nothing in your library matches “{query.trim()}”.
+          </p>
+        )}
+        {visible.map((song) => {
           const active = song.videoId === activeId
           const pendingInfo = pending[song.videoId]
           const working = !!pendingInfo && !pendingInfo.error
