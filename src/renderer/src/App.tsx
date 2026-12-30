@@ -384,7 +384,7 @@ export default function App(): React.ReactElement {
         error={selectedError}
         isLocal={activeId ? isLocalId(activeId) : false}
         botSuspected={
-          !!selectedError && /sign in|bot|confirm|unavailable|private/i.test(selectedError)
+          !!selectedError && /sign in|bot|confirm|unavailable|private|http error 403/i.test(selectedError)
         }
         onCancel={() => activeId && cancelSelectedJob(activeId)}
         onRetry={retryJob}
