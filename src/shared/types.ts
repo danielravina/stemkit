@@ -82,8 +82,9 @@ export interface EnvStatus {
   updating: boolean
   gpu?: boolean
   // windows/linux only: which GPU vendor was detected (gates the GPU toggle
-  // in Settings; amd is only detected on linux)
-  gpuVendor?: GpuVendor
+  // in Settings; amd is only detected on linux); null when there is none, unset
+  // while still probing
+  gpuVendor?: GpuVendor | null
 }
 
 export interface EnvEvent {
