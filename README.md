@@ -22,7 +22,7 @@ Everything runs locally — no accounts, no API keys. Your songs, searches and a
 - Parallel background splitting with live progress
 - Export checked stems mixed into one file or separately, with mixer volume/pan and original or shifted pitch (WAV, or AAC in Settings)
 - Detected song key (editable) and live pitch shift (±6 semitones)
-- Fully offline after setup — separation runs on Mac (MPS), NVIDIA GPUs (CUDA), AMD GPUs on Linux (ROCm, experimental) or CPU; ffmpeg included
+- Fully offline after setup — separation runs on Mac (MPS), NVIDIA GPUs (CUDA), AMD GPUs (ROCm, experimental) or CPU; ffmpeg included
 
 ## Download
 
@@ -44,7 +44,7 @@ Optional quality upgrades live behind a gear icon in the app (Settings), each wi
 
 ## Requirements
 
-- **macOS 12+** (Apple Silicon or Intel x86_64) or **Windows 10/11** (x64) or **Linux x64** (Ubuntu 22.04+ or equivalent; NVIDIA driver for GPU splits, AMD via ROCm on Linux — experimental)
+- **macOS 12+** (Apple Silicon or Intel x86_64) or **Windows 10/11** (x64) or **Linux x64** (Ubuntu 22.04+ or equivalent; NVIDIA driver for GPU splits; AMD via ROCm — experimental, on Windows it needs a current Adrenalin driver)
 - No manual installs: if no Python 3.9+ is detected, StemKit downloads a private runtime (python-build-standalone) during first-launch setup
 - Node.js 24+ only for building from source
 

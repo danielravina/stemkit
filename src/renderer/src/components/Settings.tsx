@@ -283,7 +283,15 @@ export function Settings({ settings, gpu, gpuVendor, onChange, onClose }: Props)
                   </p>
                   <DownloadBar pct={gpuPct} starting={gpuBusy && gpuPct === null} error={gpuError} />
                   {showGpuConfirm && (
-                    <ConfirmButton label="Download now · ~3 GB" onClick={startGpu} />
+                    <ConfirmButton
+                      label={`Download now · ${
+                        // AMD's windows build is much smaller than the others
+                        gpuVendor === 'amd' && navigator.userAgent.includes('Windows')
+                          ? '~1.7 GB'
+                          : '~3 GB'
+                      }`}
+                      onClick={startGpu}
+                    />
                   )}
                 </div>
                 <Toggle
