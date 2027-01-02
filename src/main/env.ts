@@ -596,13 +596,18 @@ function downloadTo(
   url: string,
   dest: string,
   label: string,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  expectedBytes?: number
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     // download into <dest>.part so an interrupted fetch can resume and a
     // partial file is never mistaken for the real one; rename on success
     const part = dest + '.part'
-    const base = existsSync(part) ? statSync(part).size : 0
+    let base = existsSync(part) ? statSync(part).size : 0
+    if (expectedBytes && base > expectedBytes) {
+      unlinkSync(part)
+      base = 0
+    }
     let lastPct = -1
     let lastFine = -1
     const req = net.request({
@@ -612,6 +617,12 @@ function downloadTo(
     })
     req.on('response', (res) => {
       if (res.statusCode === 416 && base > 0) {
+        if (expectedBytes && base !== expectedBytes) {
+          // stale/oversized .part; discard so the next attempt starts fresh
+          unlinkSync(part)
+          reject(new Error(`${label} download was incomplete; please try again`))
+          return
+        }
         // the .part already holds the whole file (killed right before the rename)
         renameSync(part, dest)
         onProgress?.(100)
@@ -624,7 +635,8 @@ function downloadTo(
       }
       const resumed = res.statusCode === 206 && base > 0
       const start = resumed ? base : 0
-      const total = start + Number(res.headers['content-length'] ?? 0)
+      const respLen = Number(res.headers['content-length'] ?? 0)
+      const total = start + respLen
       const out = createWriteStream(part, { flags: resumed ? 'append' : 'w' })
       let done = 0
       // downloads surfaced in the UI (with an onProgress observer) report
@@ -647,6 +659,19 @@ function downloadTo(
       })
       res.on('end', () =>
         out.end(() => {
+          const got = start + done
+          if (respLen > 0 && got < total) {
+            // keep the .part so the next attempt can resume
+            reject(new Error(`${label} download stopped early (${got}/${total} bytes)`))
+            return
+          }
+          if (expectedBytes && got !== expectedBytes) {
+            if (got > expectedBytes) unlinkSync(part)
+            reject(
+              new Error(`${label} download has ${got} bytes, expected ${expectedBytes}`)
+            )
+            return
+          }
           try {
             renameSync(part, dest)
             onProgress?.(100)
@@ -674,9 +699,18 @@ function downloadTo(
 const CKPT_NAME = 'MelBandRoformer.ckpt'
 const CKPT_URL =
   'https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt'
+const CKPT_BYTES = 913106900
 
 export function vocalsEnginePath(): string {
   return join(modelsDir(), CKPT_NAME)
+}
+
+function vocalsEnginePresent(): boolean {
+  try {
+    return statSync(vocalsEnginePath()).size === CKPT_BYTES
+  } catch {
+    return false
+  }
 }
 
 let vocalsEnginePromise: Promise<boolean> | null = null
@@ -688,17 +722,31 @@ export function ensureVocalsEngine(onProgress?: (pct: number) => void): Promise<
     if (onProgress) vocalsProgressListeners.delete(onProgress)
     return true
   }
-  if (existsSync(vocalsEnginePath())) {
+  if (vocalsEnginePresent()) {
     detach()
     return Promise.resolve(true)
+  }
+  if (existsSync(vocalsEnginePath())) {
+    // truncated/corrupt checkpoint from an earlier interrupted download
+    try {
+      unlinkSync(vocalsEnginePath())
+    } catch {
+      // read-only or locked: the download below will fail with a clearer error
+    }
   }
   if (!vocalsEnginePromise) {
     vocalsEnginePromise = (async () => {
       mkdirSync(modelsDir(), { recursive: true })
       sendEnvEvent('Downloading the vocals engine (~913MB, one time)')
-      await downloadTo(CKPT_URL, vocalsEnginePath(), 'vocals engine', (pct) => {
-        for (const listener of vocalsProgressListeners) listener(pct)
-      })
+      await downloadTo(
+        CKPT_URL,
+        vocalsEnginePath(),
+        'vocals engine',
+        (pct) => {
+          for (const listener of vocalsProgressListeners) listener(pct)
+        },
+        CKPT_BYTES
+      )
       sendEnvEvent('Vocals engine ready', 'success')
       return true
     })()
@@ -1085,7 +1133,7 @@ function pipProgressPct(line: string): number | null {
 export function engineStatus(): EngineStatus {
   return {
     vocalsDownloading: vocalsEnginePromise !== null,
-    vocalsReady: existsSync(vocalsEnginePath()),
+    vocalsReady: vocalsEnginePresent(),
     ftDownloading: ftWeightsPromise !== null,
     ftVerified,
     gpuDownloading: gpuEnginePromise !== null,
