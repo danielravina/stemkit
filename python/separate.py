@@ -133,9 +133,12 @@ def main():
             self._report(False)
 
         def close(self):
-            self._report(True)
-            if self.total and self.n >= self.total:
-                leg_state["done"] += 1
+            # tqdm closes a bar twice, at the end of the loop and again when
+            # the object is freed; counting both showed 99% at the halfway mark
+            if not getattr(self, "disable", True):
+                self._report(True)
+                if self.total and self.n >= self.total:
+                    leg_state["done"] += 1
             super().close()
 
         def _report(self, force):
@@ -176,6 +179,10 @@ def main():
         model = get_model(args.model)
     except Exception as e:
         fail(f"model load failed: {e}")
+    if device == "mps":
+        import mps_compat
+
+        mps_compat.install()
     model.to(device)
     model.eval()
     leg_state["legs"] = max(1, len(getattr(model, "models", [1]))) * max(1, args.shifts)
@@ -220,6 +227,8 @@ def main():
             model = model.cpu()
             mix = mix.cpu()
             device = "cpu"
+            # the cpu run starts over, so its progress does too
+            leg_state["done"] = 0
             gc.collect()
             release_device_memory("mps")
             sources = apply_model(
