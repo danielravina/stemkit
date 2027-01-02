@@ -7,6 +7,7 @@ import sys
 import time
 import urllib.request
 import wave
+import zipfile
 
 import numpy as np
 import torch
@@ -61,7 +62,9 @@ CHUNK_SIZE = 352800  # 8s at 44100
 NUM_OVERLAP = 2
 # batching >1 triggers pathological MPS paths (same runtime as fp32), so 1 it is
 BATCH_SIZE = 1
-MIN_CKPT_BYTES = 500_000_000
+# exact size of the published checkpoint; a short or corrupt file otherwise
+# fails later with torch's "failed finding central directory"
+CKPT_BYTES = 913_106_900
 
 
 def emit(**kwargs):
@@ -124,17 +127,34 @@ def save_wav_f32(path, data, sr):
         block.tofile(f)
 
 
+def checkpoint_valid(path):
+    """a complete checkpoint is a zip archive of the exact published size"""
+    try:
+        if os.path.getsize(path) != CKPT_BYTES:
+            return False
+        with zipfile.ZipFile(path) as z:
+            return bool(z.namelist())
+    except Exception:
+        return False
+
+
 def download_checkpoint(dest):
     """download the checkpoint with resume support and progress emits"""
-    if os.path.exists(dest):
+    if checkpoint_valid(dest):
         return
+    if os.path.exists(dest):
+        os.remove(dest)
     part = dest + ".part"
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     start = 0
     headers = {"User-Agent": "stemkit"}
     if os.path.exists(part):
         start = os.path.getsize(part)
-        headers["Range"] = f"bytes={start}-"
+        if start > CKPT_BYTES:
+            os.remove(part)
+            start = 0
+        else:
+            headers["Range"] = f"bytes={start}-"
     req = urllib.request.Request(CKPT_URL, headers=headers)
     last_emit = 0.0
     try:
@@ -161,8 +181,12 @@ def download_checkpoint(dest):
                         last_emit = now
     except Exception as e:
         fail(f"vocals engine download failed: {e}")
-    if os.path.getsize(part) < MIN_CKPT_BYTES:
-        fail(f"vocals engine download incomplete ({os.path.getsize(part)} bytes)")
+    got = os.path.getsize(part)
+    if got < CKPT_BYTES:
+        fail(f"vocals engine download incomplete ({got} of {CKPT_BYTES} bytes)")
+    if got != CKPT_BYTES or not checkpoint_valid(part):
+        os.remove(part)
+        fail("vocals engine download was corrupt; please try again")
     os.replace(part, dest)
     emit(type="progress", stage="separate", pct=0, message="Vocals engine downloaded")
 
@@ -266,7 +290,9 @@ def main():
         fail("GPU engine not available (no supported NVIDIA/AMD GPU, or the GPU build of torch is not installed)")
 
     ckpt_path = os.path.join(args.ckpt_dir, CKPT_NAME)
-    if not os.path.exists(ckpt_path):
+    if not checkpoint_valid(ckpt_path):
+        if os.path.exists(ckpt_path):
+            os.remove(ckpt_path)
         emit(type="progress", stage="separate", pct=0, message="Downloading vocals engine (913MB, one time)")
         download_checkpoint(ckpt_path)
 
