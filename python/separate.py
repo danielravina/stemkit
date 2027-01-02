@@ -70,6 +70,17 @@ def save_wav_f32(path, data, sr):
         block.tofile(f)
 
 
+def models_needed(weights, sources, wanted):
+    """indexes of the bag's models that contribute to the wanted stems. Each
+    htdemucs_ft model is kept for a single stem, so a model whose stem nobody
+    asked for only costs time. Everything is needed when no stems are named,
+    and for unknown names, which are reported later"""
+    if not wanted or any(s not in sources for s in wanted):
+        return list(range(len(weights)))
+    columns = [sources.index(s) for s in wanted]
+    return [i for i, row in enumerate(weights) if any(row[c] for c in columns)]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
@@ -183,6 +194,16 @@ def main():
         import mps_compat
 
         mps_compat.install()
+    cpu_threads = torch.get_num_threads()
+    if device == "mps":
+        # the gpu does the heavy work; more cpu threads than this burn several
+        # times the cpu time without finishing any sooner
+        torch.set_num_threads(min(2, cpu_threads))
+    if hasattr(model, "models"):
+        requested = [s.strip() for s in args.only.split(",") if s.strip()]
+        keep = models_needed(model.weights, model.sources, requested)
+        model.models = torch.nn.ModuleList([model.models[i] for i in keep])
+        model.weights = [model.weights[i] for i in keep]
     model.to(device)
     model.eval()
     leg_state["legs"] = max(1, len(getattr(model, "models", [1]))) * max(1, args.shifts)
@@ -227,6 +248,7 @@ def main():
             model = model.cpu()
             mix = mix.cpu()
             device = "cpu"
+            torch.set_num_threads(cpu_threads)
             # the cpu run starts over, so its progress does too
             leg_state["done"] = 0
             gc.collect()
