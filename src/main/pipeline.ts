@@ -682,7 +682,7 @@ function runProcess(
          never ends */
       if (
         (code === null && signal === 'SIGKILL' && !detail) ||
-        /(?:cuda|mps backend) out of memory|can(?:no|')t allocate memory|std::bad_alloc/i.test(detail)
+        /(?:cuda|hip|mps backend) out of memory|can(?:no|')t allocate memory|std::bad_alloc/i.test(detail)
       ) {
         reject(
           new Error(

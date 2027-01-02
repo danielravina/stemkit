@@ -5,7 +5,7 @@ import { XIcon } from './Icons'
 interface Props {
   settings: AppSettings
   gpu?: boolean
-  gpuVendor?: GpuVendor
+  gpuVendor?: GpuVendor | null
   onChange: (patch: Partial<AppSettings>) => void
   onClose: () => void
 }
@@ -266,18 +266,32 @@ export function Settings({ settings, gpu, gpuVendor, onChange, onClose }: Props)
               />
             </div>
 
-            {gpuVendor && (
+            {/* also shown while the setting is on without a supported GPU (card
+                swapped or removed), so it can always be switched back off */}
+            {(gpuVendor || settings.gpuSplit) && (
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <p className="text-[13px] font-medium">GPU acceleration</p>
                   <p className="text-[11.5px] text-white/40 leading-relaxed mt-0.5">
                     {gpuVendor === 'amd'
                       ? 'Use your AMD GPU for much faster splits. Experimental — depends on your hardware.'
-                      : 'Use your NVIDIA GPU for much faster splits.'}
+                      : gpuVendor === 'nvidia'
+                        ? 'Use your NVIDIA GPU for much faster splits.'
+                        : gpuVendor === null
+                          ? 'No supported GPU found. Turn this off to split on the CPU.'
+                          : 'Looking for a supported GPU…'}
                   </p>
                   <DownloadBar pct={gpuPct} starting={gpuBusy && gpuPct === null} error={gpuError} />
                   {showGpuConfirm && (
-                    <ConfirmButton label="Download now · ~3 GB" onClick={startGpu} />
+                    <ConfirmButton
+                      label={`Download now · ${
+                        // AMD's windows build is much smaller than the others
+                        gpuVendor === 'amd' && navigator.userAgent.includes('Windows')
+                          ? '~1.7 GB'
+                          : '~3 GB'
+                      }`}
+                      onClick={startGpu}
+                    />
                   )}
                 </div>
                 <Toggle

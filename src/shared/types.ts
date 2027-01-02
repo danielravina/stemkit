@@ -1,8 +1,8 @@
 export type StemId = 'vocals' | 'drums' | 'bass' | 'other' | 'piano' | 'guitar'
 export type StemPanMap = Partial<Record<StemId, number>>
 
-// which GPU vendor GPU acceleration targets: NVIDIA via CUDA torch (windows
-// + linux), AMD via ROCm torch (linux only)
+// which GPU vendor GPU acceleration targets: NVIDIA via CUDA torch, AMD via
+// ROCm torch (both on windows + linux)
 export type GpuVendor = 'nvidia' | 'amd'
 
 export const DEFAULT_STEMS: string[] = ['vocals', 'drums', 'bass', 'other']
@@ -36,10 +36,10 @@ export interface AppSettings {
   shifts: 1 | 2
   htdemucsFt: boolean
   roformerVocals: boolean
-  // windows/linux: separate on the GPU instead of the CPU. The toggle is only
-  // rendered when an NVIDIA GPU (cuda torch) or an AMD GPU on linux (rocm
-  // torch) is detected; enabling it downloads the ~2.5GB GPU build of torch
-  // on first use
+  // windows/linux: separate on the GPU instead of the CPU. The toggle is
+  // rendered when an NVIDIA GPU (cuda torch) or an AMD GPU (rocm torch) is
+  // detected, or while it is still on; enabling it downloads the GPU build of
+  // torch (~1.7-3GB) on first use
   gpuSplit: boolean
   // hide the YouTube video while playing: stems are always played locally,
   // this stops streaming the video and falls back to cached thumbnails
@@ -69,7 +69,7 @@ export interface EngineStatus {
   vocalsReady: boolean
   ftDownloading: boolean
   ftVerified: boolean
-  // gpu torch engine (windows/linux; cuda for nvidia, rocm for amd on linux)
+  // gpu torch engine (windows/linux; cuda for nvidia, rocm for amd)
   gpuDownloading: boolean
   gpuReady: boolean
 }
@@ -82,8 +82,8 @@ export interface EnvStatus {
   updating: boolean
   gpu?: boolean
   // windows/linux only: which GPU vendor was detected (gates the GPU toggle
-  // in Settings; amd is only detected on linux)
-  gpuVendor?: GpuVendor
+  // in Settings); null when there is none, unset while still probing
+  gpuVendor?: GpuVendor | null
 }
 
 export interface EnvEvent {

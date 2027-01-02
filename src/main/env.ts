@@ -5,6 +5,14 @@ import { join } from 'path'
 import { app, BrowserWindow, net } from 'electron'
 import type { EngineStatus, GpuVendor } from '../shared/types'
 import { resolveDataDir } from './data-dir'
+import {
+  ROCM_BOOTSTRAP,
+  ROCM_INDEX,
+  hasAmdPciDevice,
+  rocmInstalled,
+  rocmRequirements,
+  supportedTargets
+} from './amd'
 
 export interface ToolInfo {
   found: boolean
@@ -40,9 +48,8 @@ const IS_WIN = process.platform === 'win32'
 const EXE = IS_WIN ? '.exe' : ''
 const VENV_BIN = IS_WIN ? 'Scripts' : 'bin'
 
-/* CUDA torch (the NVIDIA GPU engine swap) works on windows and linux; ROCm
-   torch (AMD) is linux-only. macOS stays on MPS/CPU via the default torch
-   build */
+/* CUDA torch (NVIDIA) and ROCm torch (AMD) can be swapped in on windows and
+   linux. macOS stays on MPS/CPU via the default torch build */
 const SUPPORTS_GPU = IS_WIN || process.platform === 'linux'
 
 export function venvDir(): string {
@@ -194,16 +201,31 @@ export function detectNvidiaGpu(): Promise<boolean> {
 
 let amdProbe: Promise<boolean> | null = null
 
-/* linux only: whether an AMD GPU is present. sysfs needs no tools and works
-   inside the AppImage (unlike lspci/rocminfo); 0x1002 is the AMD/ATI vendor
-   id. Not a support statement — the compute preflight in ensureGpuEngine
-   decides whether the ROCm torch can actually run on the card */
+/* windows + linux: whether an AMD GPU is present. linux reads sysfs, which
+   needs no tools and works inside the AppImage (unlike lspci/rocminfo);
+   windows asks WMI for the PCI ids. 0x1002 is the AMD/ATI vendor id. Not a
+   support statement — the compute preflight in ensureGpuEngine decides
+   whether the ROCm torch can actually run on the card */
 export function detectAmdGpu(): Promise<boolean> {
-  if (process.platform !== 'linux') {
+  if (!SUPPORTS_GPU) {
     return Promise.resolve(false)
   }
   if (!amdProbe) {
     amdProbe = (async () => {
+      if (IS_WIN) {
+        return runCapture(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            '(Get-CimInstance Win32_VideoController).PNPDeviceID'
+          ],
+          15000
+        )
+          .then(hasAmdPciDevice)
+          .catch(() => false)
+      }
       try {
         for (const entry of readdirSync('/sys/class/drm')) {
           if (!/^card\d+$/.test(entry)) continue
@@ -288,6 +310,69 @@ async function torchHipVersion(): Promise<string> {
       30000
     ).catch(() => '')
   ).trim()
+}
+
+// prints what the windows AMD engine decision needs from the venv; targets
+// is null until rocm-bootstrap is installed
+const ROCM_PROBE = `
+import json, sys
+import importlib.metadata as md
+try:
+    from rocm_bootstrap import detect_gfx_targets
+except ImportError:
+    targets = None
+else:
+    try:
+        targets = [t.name for t in detect_gfx_targets()]
+    except Exception:
+        targets = []
+print(json.dumps({
+    "python": list(sys.version_info[:2]),
+    "dists": {d.metadata["Name"]: d.version for d in md.distributions()},
+    "targets": targets,
+}))
+`
+
+interface RocmProbe {
+  python: [number, number]
+  dists: Record<string, string>
+  targets: string[] | null
+}
+
+async function probeRocm(): Promise<RocmProbe> {
+  return JSON.parse(await runCapture(venvPython(), ['-c', ROCM_PROBE], 30000))
+}
+
+/* windows + AMD: what pip has to install for the cards in this machine, and
+   whether the venv already holds it. Throws before torch is touched when
+   ROCm torch can't serve this machine */
+async function windowsRocmPlan(): Promise<{ requirements: string[]; installed: boolean }> {
+  let probe = await probeRocm()
+  const [major, minor] = probe.python
+  if (major === 3 && minor < 11) {
+    throw new Error(
+      `AMD GPU support on Windows needs Python 3.11 or newer, but StemKit was set up with ${major}.${minor}. ` +
+        `Install Python 3.12 from python.org, delete the folder ${venvDir()} and restart StemKit.`
+    )
+  }
+  if (!probe.targets) {
+    await runCapture(
+      venvPython(),
+      ['-m', 'pip', 'install', '--index-url', ROCM_INDEX, ROCM_BOOTSTRAP],
+      120000
+    )
+    probe = await probeRocm()
+  }
+  const detected = probe.targets ?? []
+  const targets = supportedTargets(detected)
+  if (!targets.length) {
+    throw new Error(
+      `No AMD GPU supported by ROCm was found (detected: ${detected.join(', ') || 'none'}). ` +
+        'If your card is a Radeon RX 5000 series or newer, update the AMD Adrenalin driver. ' +
+        'Otherwise turn off GPU acceleration in Settings.'
+    )
+  }
+  return { requirements: rocmRequirements(targets), installed: rocmInstalled(targets, probe.dists) }
 }
 
 /* venvs created before the roformer engine lack a few small packages;
@@ -856,8 +941,9 @@ export function ensureFtWeights(onProgress?: (pct: number) => void): Promise<boo
    linux pinned to the cpu index, since the default linux wheel would
    otherwise pull CUDA deps for everyone); these swap in on demand when the
    GPU-acceleration toggle is enabled — cu121 for NVIDIA (~2.5GB download),
-   rocm6.4 for AMD on linux (~3GB). They stay installed when the toggle goes
-   back off — GPU torch handles cpu devices fine */
+   rocm6.4 for AMD on linux (~3GB), AMD's own ROCm build on windows (~1.7GB,
+   see amd.ts). They stay installed when the toggle goes back off — GPU torch
+   handles cpu devices fine */
 const GPU_TORCH_VERSION = '2.5.1'
 const GPU_TORCH_INDEX: Record<GpuVendor, string> = {
   nvidia: 'https://download.pytorch.org/whl/cu121',
@@ -873,7 +959,8 @@ const AMD_TORCH_VERSION = '2.8.0'
 const CPU_TORCH_VERSION =
   process.platform === 'darwin' && process.arch !== 'arm64' ? '2.2.2' : '2.5.1'
 
-/* official rocm wheels ship kernel images for a subset of targets; consumer
+/* linux only: windows installs the kernels per target instead. official
+   rocm wheels ship kernel images for a subset of targets; consumer
    RDNA2/3 parts (RX 6600 = gfx1032, 7600 = gfx1102, 680M iGPU = gfx1035, …)
    need HSA_OVERRIDE_GFX_VERSION to run the nearest code object. RDNA4
    (gfx1200/1201) is officially supported since rocm 6.4 — the reason the AMD
@@ -934,9 +1021,9 @@ export function ensureGpuEngine(
   }
   if (!gpuEnginePromise) {
     gpuEnginePromise = (async () => {
-      // the Settings toggle is only rendered when a GPU was detected, but a
-      // stale setting or a failed probe could still land here — don't pull
-      // ~2.5GB of GPU torch on a machine that can't use it
+      // a stale setting (card swapped or removed) or a failed probe can land
+      // here — don't pull gigabytes of GPU torch on a machine that can't use
+      // it
       const detected = await detectGpuVendor()
       if (!force) {
         if (!detected) return false
@@ -945,8 +1032,6 @@ export function ensureGpuEngine(
       const vendor: GpuVendor = force
         ? (requireVendor ?? detected ?? 'nvidia')
         : (detected ?? 'nvidia')
-      // no ROCm wheels for windows: an AMD card there stays on CPU
-      if (vendor === 'amd' && IS_WIN) return false
       const label = vendor === 'amd' ? 'AMD' : 'NVIDIA'
       // wheel selection: Blackwell-class NVIDIA cards (compute cap 10+)
       // need the cu128 build; anything already installed from cu121 must be
@@ -959,7 +1044,16 @@ export function ensureGpuEngine(
       let torchIndex = GPU_TORCH_INDEX[vendor]
       let sizeLabel = '~2.5GB'
       let needUpgrade = false
-      if (vendor === 'nvidia') {
+      let requirements: string[] | undefined
+      if (vendor === 'amd' && IS_WIN) {
+        // windows has its own index and version pins; a hip version alone
+        // can't tell whether this card's device package is there
+        const plan = await windowsRocmPlan()
+        requirements = plan.requirements
+        torchIndex = ROCM_INDEX
+        sizeLabel = '~1.7GB'
+        needUpgrade = !plan.installed
+      } else if (vendor === 'nvidia') {
         const capMajor = parseInt(((await detectNvidiaComputeCap()) ?? '').split('.')[0], 10)
         if (!Number.isNaN(capMajor) && capMajor >= 10) {
           torchVersion = BLACKWELL_TORCH_VERSION
@@ -967,6 +1061,10 @@ export function ensureGpuEngine(
           sizeLabel = '~3GB'
           needUpgrade = !cudaVersionAtLeast(await torchCudaVersion(), 12, 8)
         }
+        // ROCm torch also passes the "speaks to a GPU" check below when the
+        // machine has an AMD GPU too (e.g. a Ryzen iGPU), which would keep the
+        // NVIDIA card on the wrong engine
+        if (!needUpgrade) needUpgrade = !!(await torchHipVersion())
       } else {
         torchVersion = AMD_TORCH_VERSION
         sizeLabel = '~3GB'
@@ -987,8 +1085,7 @@ export function ensureGpuEngine(
             // the gpu build
             '-U',
             '--no-cache-dir',
-            `torch==${torchVersion}`,
-            `torchaudio==${torchVersion}`,
+            ...(requirements ?? [`torch==${torchVersion}`, `torchaudio==${torchVersion}`]),
             '--index-url',
             torchIndex
           ],
@@ -1046,12 +1143,13 @@ export function ensureGpuEngine(
         )
       }
       if (vendor === 'amd') {
-        // consumer RDNA cards are not official wheel targets; probe the gfx
-        // target, apply the HSA override when needed, then prove the GPU
+        // consumer RDNA cards are not official linux wheel targets; probe the
+        // gfx target, apply the HSA override when needed, then prove the GPU
         // with a real compute op before declaring the engine ready — a
         // missing kernel image would otherwise surface mid-separation as a
-        // cryptic HIP error
-        const gfxOut = await runCapture(
+        // cryptic HIP error. windows installs per-target kernels, so there is
+        // nothing to override there
+        const gfxOut = IS_WIN ? '' : await runCapture(
           venvPython(),
           [
             '-c',
@@ -1088,7 +1186,9 @@ export function ensureGpuEngine(
           // mislead; point at the engine instead
           const advice = /invalid device function|no kernel image/i.test(raw)
             ? 'This GPU architecture has no kernels in the installed ROCm engine — update StemKit.'
-            : 'Check the amdgpu driver and that your user can access /dev/kfd and /dev/dri.'
+            : IS_WIN
+              ? 'Update the AMD Adrenalin driver, restart your computer and try again.'
+              : 'Check the amdgpu driver and that your user can access /dev/kfd and /dev/dri.'
           throw new Error(
             `AMD GPU probe failed${override ? ` (using ${override})` : ''}: ${raw.slice(-300)}. ${advice}`
           )
